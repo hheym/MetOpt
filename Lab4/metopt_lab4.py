@@ -41,6 +41,33 @@ market = [
 
 scenario_names = ("Б", "Н", "О")
 
+def validate_inputs(state, limits, sizes, fees, scenarios):
+    if len(state) != 4 or any(value < 0 for value in state):
+        raise ValueError("В начальном портфеле нужны четыре неотрицательных значения")
+
+    if any(len(values) != 3 for values in (limits, sizes, fees)):
+        raise ValueError("Параметры должны быть заданы для трёх активов")
+
+    if any(
+        limit < 0 or not 0 <= fee < size
+        for limit, size, fee in zip(limits, sizes, fees)
+    ):
+        raise ValueError("Некорректные минимумы, размеры пакетов или комиссии")
+
+    if len(scenarios) != 3:
+        raise ValueError("Нужны три рыночных этапа")
+
+    for stage in scenarios:
+        if len(stage) != 3 or any(len(row) != 4 for row in stage):
+            raise ValueError("На каждом этапе нужны три сценария")
+        if any(row[0] <= 0 or min(row[1:]) < 0 for row in stage):
+            raise ValueError("Некорректная вероятность или рыночный коэффициент")
+        if sum(row[0] for row in stage) != 1:
+            raise ValueError("Сумма вероятностей этапа должна равняться единице")
+
+
+validate_inputs(initial_state, minimum, lot_size, lot_fee, market)
+
 def cash_cost(asset, count):
     return lot_size[asset] * count + lot_fee[asset] * abs(count)
 
@@ -258,6 +285,166 @@ assert best_capital == forward_capital == Decimal("2033.9888838")
 assert leaf_count == 27
 
 print("Все проверки пройдены.")
+
+from itertools import product
+
+
+def solve_test_case(state, limits, sizes, fees, scenarios):
+    validate_inputs(state, limits, sizes, fees, scenarios)
+
+    rates = [
+        tuple(sum(row[0] * row[i + 1] for row in stage) for i in range(3))
+        for stage in scenarios
+    ]
+    last = rates[2]
+    parameters = {
+        "minimum": limits,
+        "lot_size": sizes,
+        "lot_fee": fees,
+        "market": scenarios,
+        "last_rates": last,
+        "two_stage_rates": tuple(rates[1][i] * last[i] for i in range(3)),
+        "last_trades_lose": all(
+            abs((last[i] - 1) * sizes[i]) < fees[i] for i in range(3)
+        ),
+    }
+    old_parameters = {name: globals()[name] for name in parameters}
+
+    bellman.cache_clear()
+    globals().update(parameters)
+    try:
+        return bellman(0, state)
+    finally:
+        globals().update(old_parameters)
+        bellman.cache_clear()
+
+
+def all_small_policies(stage, stock, cash, first_trade=None):
+    if stage == 3:
+        yield Decimal(stock + cash)
+        return
+
+    trades = range(-stock, cash + 1) if first_trade is None else (first_trade,)
+
+    for count in trades:
+        stock_after = stock + count
+        cash_after = cash - count
+
+        if stock_after == 0:
+            yield from all_small_policies(stage + 1, 0, cash_after)
+            continue
+
+        unchanged = all_small_policies(stage + 1, stock_after, cash_after)
+        doubled = all_small_policies(stage + 1, 2 * stock_after, cash_after)
+
+        for low_value, high_value in product(unchanged, doubled):
+            yield Decimal("0.75") * low_value + Decimal("0.25") * high_value
+
+
+zero_limits = (0, 0, 0)
+small_lots = (1, 100, 100)
+no_fees = (0, 0, 0)
+small_state = (1, 0, 0, 1)
+
+small_stage = [
+    (Decimal("0.25"), Decimal(1), Decimal(1), Decimal(1)),
+    (Decimal("0.50"), Decimal(1), Decimal(1), Decimal(1)),
+    (Decimal("0.25"), Decimal(2), Decimal(1), Decimal(1)),
+]
+small_market = [small_stage, small_stage, small_stage]
+
+values_by_trade = {}
+policy_count = 0
+
+for first in (-1, 0, 1):
+    values = list(all_small_policies(0, 1, 1, first_trade=first))
+    values_by_trade[first] = max(values)
+    policy_count += len(values)
+
+brute_capital = max(values_by_trade.values())
+brute_actions = tuple(
+    (first, 0, 0) for first, value in values_by_trade.items()
+    if value == brute_capital
+)
+
+small_result = solve_test_case(
+    small_state, zero_limits, small_lots, no_fees, small_market
+)
+assert small_result == (brute_capital, brute_actions)
+assert small_result == (Decimal("3.90625"), ((1, 0, 0),))
+
+print(f"Независимый перебор: {policy_count} стратегий")
+print("Лучшие оценки при первой продаже, без сделки и при покупке:",
+      [str(value.normalize()) for value in values_by_trade.values()])
+print("Результат программы:", small_result)
+
+flat_market = [
+    [(row[0], Decimal(1), Decimal(1), Decimal(1)) for row in stage]
+    for stage in market
+]
+
+zero_result = solve_test_case(
+    (0, 0, 0, 0), zero_limits, lot_size, lot_fee, market
+)
+assert zero_result == (0, ((0, 0, 0),))
+print("Нулевой портфель:", zero_result)
+
+flat_result = solve_test_case(
+    initial_state, minimum, lot_size, lot_fee, flat_market
+)
+assert flat_result == (1900, ((0, 0, 0),))
+print("Нулевая доходность:", flat_result)
+
+ties_value, ties_actions = solve_test_case(
+    small_state, zero_limits, small_lots, no_fees, flat_market
+)
+assert ties_value == 2
+assert set(ties_actions) == {(-1, 0, 0), (0, 0, 0), (1, 0, 0)}
+print("Равные оптимумы:", ties_value, ties_actions)
+
+try:
+    solve_test_case((-1, 0, 0, 0), zero_limits, lot_size, lot_fee, market)
+except ValueError as error:
+    print("Некорректный ввод:", error)
+else:
+    raise AssertionError("Программа приняла отрицательную стоимость актива")
+
+assert bellman(0, initial_state) == (Decimal("2033.9888838"), ((23, 0, 0),))
+print("Все тесты пройдены. Исходная задача по-прежнему даёт 2033.9888838.")
+
+from gc import collect
+from statistics import median
+from time import perf_counter
+import tracemalloc
+
+expected_result = (Decimal("2033.9888838"), ((23, 0, 0),))
+elapsed_times = []
+
+for _ in range(5):
+    bellman.cache_clear()
+    collect()
+
+    start = perf_counter()
+    result = bellman(0, initial_state)
+    elapsed_times.append(perf_counter() - start)
+
+    assert result == expected_result
+
+bellman.cache_clear()
+collect()
+
+tracemalloc.start()
+try:
+    result = bellman(0, initial_state)
+    _, peak_bytes = tracemalloc.get_traced_memory()
+finally:
+    tracemalloc.stop()
+
+assert result == expected_result
+
+print(f"Медиана времени за 5 запусков: {median(elapsed_times):.3f} с")
+print(f"Пиковый объём выделений Python: {peak_bytes / 1024**2:.2f} МиБ")
+print(f"Записей в кэше Беллмана: {bellman.cache_info().currsize}")
 
 from pathlib import Path
 
