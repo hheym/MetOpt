@@ -76,43 +76,45 @@ for solution in special_solutions:
     values_by_point[point] = sp.simplify(f.subs(solution))
 
 # 12. Сравниваем допустимых кандидатов по значению f.
-min_point = min(values_by_point, key=values_by_point.get)
-max_point = max(values_by_point, key=values_by_point.get)
+if values_by_point:
+    min_point = min(values_by_point, key=values_by_point.get)
+    max_point = max(values_by_point, key=values_by_point.get)
 
-# 13. Выводим итог и основание классификации.
-print("\nГлобальный минимум:", values_by_point[min_point], "в точке", min_point)
-print("Глобальный максимум:", values_by_point[max_point], "в точке", max_point)
-print("Основание: эллипс компактен, функция непрерывна.")
-print("Все точки эллипса регулярны. В ручном решении найдены все кандидаты.")
+    # 13. Выводим вычисленные результаты.
+    print("\nГлобальный минимум:", values_by_point[min_point], "в точке", min_point)
+    print("Глобальный максимум:", values_by_point[max_point], "в точке", max_point)
+else:
+    print("\nДопустимые кандидаты не найдены. Экстремумы не определены.")
 
-import numpy as np
-import matplotlib.pyplot as plt
+if values_by_point:
+  import numpy as np
+  import matplotlib.pyplot as plt
 
-t = np.linspace(0, 2*np.pi, 400)
-line_x = np.linspace(-2.65, 2.65, 400)
+  t = np.linspace(0, 2*np.pi, 400)
+  line_x = np.linspace(-2.65, 2.65, 400)
 
-fig, ax = plt.subplots(figsize=(8, 5.5), layout="constrained")
+  fig, ax = plt.subplots(figsize=(8, 5.5), layout="constrained")
 
-ax.plot(2*np.cos(t), np.sin(t), color="navy",
-        label=r"Эллипс $x^2+4y^2=4$")
+  ax.plot(2*np.cos(t), np.sin(t), color="navy",
+          label=r"Эллипс $x^2+4y^2=4$")
 
-ax.plot(line_x, -line_x, ":", color="gray", label=r"$x+y=0$")
+  ax.plot(line_x, -line_x, ":", color="gray", label=r"$x+y=0$")
 
-for point, name, color in [
-    (min_point, "Минимум", "darkgoldenrod"),
-    (max_point, "Максимум", "teal"),
-]:
-    point_x, point_y = map(float, point)
-    level = float(values_by_point[point])
+  for point, name, color in [
+      (min_point, "Минимум", "darkgoldenrod"),
+      (max_point, "Максимум", "teal"),
+  ]:
+      point_x, point_y = map(float, point)
+      level = float(values_by_point[point])
 
-    ax.plot(line_x, level - line_x, "--", color=color,
-            label=f"{name}: x + y = {level:.3f}")
-    ax.scatter(point_x, point_y, color=color, zorder=3)
+      ax.plot(line_x, level - line_x, "--", color=color,
+              label=f"{name}: x + y = {level:.3f}")
+      ax.scatter(point_x, point_y, color=color, zorder=3)
 
-ax.set(xlabel="x", ylabel="y", xlim=(-2.65, 2.65), ylim=(-1.6, 1.6))
-ax.set_aspect("equal")
-ax.grid(alpha=0.25)
-ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
+  ax.set(xlabel="x", ylabel="y", xlim=(-2.65, 2.65), ylim=(-1.6, 1.6))
+  ax.set_aspect("equal")
+  ax.grid(alpha=0.25)
+  ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=2)
 
-fig.savefig("lagrange_variant11_graph.pdf", bbox_inches="tight")
-plt.show()
+  fig.savefig("lagrange_variant11_graph.pdf", bbox_inches="tight")
+  plt.show()
