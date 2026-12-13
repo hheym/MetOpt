@@ -29,8 +29,8 @@ import numpy as np
 
 # ------------------------------------------------------------- параметры метода
 DEFAULTS = dict(
-    pop_size=40,  # TODO: параметры вашего метода с обоснованием в отчёте
-    local_share=0.2,  # доля бюджета на локальное уточнение
+    pop_size=40,
+    local_share=0.2,
 )
 
 
@@ -156,7 +156,7 @@ def global_stage(B: Budget, rng, budget, pop_size, limit=50, **_):
     B.snap("конец глобального этапа", pop)
 
 
-def local_stage(B: Budget, rng, budget, **_):
+def local_stage(B: Budget, rng, budget, random_start=False, **_):
     stop = B.nfe + min(budget, B.left)
     if B.nfe >= stop:
         return
@@ -165,7 +165,7 @@ def local_stage(B: Budget, rng, budget, **_):
 
     start = B.best_x
     start_value = B.best_f
-    if start is None:
+    if random_start or start is None:
         start = rng.uniform(B.lo, B.hi)
         start_value = B.eval(start)
 
@@ -244,7 +244,11 @@ def optimize(f, bounds, max_nfe=10_000, seed=None, constraints=None, **params):
     p = {**DEFAULTS, **params}
     rng = np.random.default_rng(seed)
     B = Budget(f, bounds, max_nfe, constraints)
-    n_local = int(max_nfe * p["local_share"])
-    global_stage(B, rng, max_nfe - n_local, **p)
-    local_stage(B, rng, B.left, **p)
+    if p["local_share"] == 1.0:
+        while B.left > 0:
+            local_stage(B, rng, B.left, random_start=True)
+    else:
+        n_local = int(max_nfe * p["local_share"])
+        global_stage(B, rng, max_nfe - n_local, **p)
+        local_stage(B, rng, B.left, **p)
     return B.result()
